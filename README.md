@@ -1,119 +1,116 @@
-# Skinfinity
+# Skinfinity — K-Beauty E-commerce Platform
 
-K-Beauty E-commerce platform.
+A full-stack K-beauty e-commerce platform: a **Java 17 / Spring Boot REST API**
+(MySQL · Hibernate · Spring Security · JWT) backing a **React 18 + TypeScript +
+Vite + Tailwind** storefront.
 
-Skinfinity is a single-page e-commerce front end for Korean beauty products:
-product catalog, category and skin-concern browsing, search, cart and wishlist,
-and user profiles backed by Supabase (Postgres + Auth + Row Level Security).
+| Layer | Stack |
+|-------|-------|
+| Frontend (repo root) | React 18 · TypeScript · Vite · Tailwind CSS · lucide-react · framer-motion |
+| Backend (`backend/`) | Java 17 · Spring Boot · Spring Web · Spring Security · Spring Data JPA / Hibernate · MySQL · JWT (HS256, jjwt) · Lombok · Spring Validation |
+| Database | MySQL 8.x (managed via Hibernate `ddl-auto=update` in dev) |
+| Auth | JWT Bearer tokens (register/login) — Spring Security, stateless |
+| API contract | REST, JSON; DTOs serialized in snake_case |
 
-> **Tech-stack note.** The project is built with React + TypeScript + Vite and a
-> Supabase (Postgres) backend — not with Java/Spring Boot/MySQL. This README and
-> the other docs reflect the repository as it is. The resume is a separate
-> document and should be kept consistent with this reality.
+> **Status / honesty note:** the backend sources are authored in this repo and
+> the frontend consumes them, but this sandbox has no JDK/Maven/MySQL, so the
+> backend has **not been compiled or started here**. Run the build steps below
+> in your environment and report what fails. Do not assume it works.
 
-## Features
+## Architecture
 
-- Product catalog loaded from Supabase (`products` table), with NEW arrivals,
-  categories and skin concerns.
-- Search across products (name / description).
-- Shopping cart (local-first for anonymous users, persisted to `localStorage`,
-  product snapshots included so carts survive reloads).
-- Wishlist (local-first for anonymous users, backed by the `wishlists` table for
-  authenticated users).
-- Authentication (email/password) and profiles with skin type, created/updated
-  on first sign-in and account edit.
-- Row Level Security on every table.
+```
+repo root (Vite/React SPA)               backend/ (Spring Boot)
+  src/lib/api.ts  ──fetch──►  /api/products, /api/categories, /api/concerns
+  src/contexts/*               /api/wishlist, /api/cart, /api/profile, /api/auth
+  src/pages/*                  /api/health
+```
 
-## Tech stack
+- The frontend talks to the backend over **REST** — no third-party SaaS SDK.
+- Auth is JWT: `POST /api/auth/login` or `/api/auth/register` returns
+  `{ token, user }`; the frontend stores the token and sends it as a Bearer
+  header on authenticated calls.
+- Persistence lives in MySQL through Spring Data JPA entities and repositories.
 
-| Layer      | Technology |
-|------------|------------|
-| UI          | React 18, TypeScript, Vite, Tailwind CSS, framer-motion, lucide-react |
-| Backend     | Supabase (Postgres + Auth + Row Level Security) |
-| Data access | `@supabase/supabase-js` (client-side) |
-| Tooling     | ESLint, TypeScript, Vite |
+## Quick start
 
-## Getting started
+### 1. Backend (MySQL + Spring Boot)
 
-### Prerequisites
+```bash
+cd backend
 
-- Node.js 18+ and npm
-- A Supabase project (or local Supabase) with the migrations applied
+# env (see .env.example) — required in production:
+export DB_HOST=localhost DB_PORT=3306 DB_NAME=skinfinity DB_USER=skinfinity DB_PASSWORD=yourpassword
+export JWT_SECRET="a-long-random-secret-at-least-256-bits"
 
-### Setup
+# create the database once
+mysql -h localhost -u root -p -e "CREATE DATABASE skinfinity CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;"
 
-1. Clone the repository and install dependencies:
+mvn clean package      # builds + runs tests
+mvn spring-boot:run    # serves on http://localhost:8080
+```
 
-   ```bash
-   npm install
-   ```
+### 2. Frontend (Vite / React)
 
-2. Configure the environment:
+```bash
+cp .env.example .env    # set VITE_API_BASE_URL=http://localhost:8080
+npm install
+npm run dev             # Vite dev server on http://localhost:5173
+```
 
-   ```bash
-   cp .env.example .env
-   ```
+CORS is configured in the backend to allow the frontend origin
+(`FRONTEND_ORIGIN`, default `http://localhost:5173`).
 
-   Fill in `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` from your Supabase
-   dashboard (Project Settings → API). The app falls back to a placeholder client
-   with an error in the console when these are missing.
+## API summary
 
-3. Apply the database schema (SQL migrations under `supabase/migrations/`)
-   to your Supabase project.
+See [`backend/README.md`](backend/README.md) for the full endpoint list.
+Highlights:
 
-4. Start the dev server:
+- Public catalog: `GET /api/products`, `/api/products/new`, `/api/products/search`,
+  `/api/categories`, `/api/categories/{slug}`, `/api/concerns/{slug}`
+- Auth (public): `POST /api/auth/register`, `POST /api/auth/login`
+- Authenticated (Bearer JWT): `/api/auth/me`, `/api/profile`,
+  `/api/wishlist` (GET/POST/DELETE), `/api/cart` (GET/POST/DELETE)
+- Errors come back as `{ status, error, message, details, timestamp }`.
 
-   ```bash
-   npm run dev
-   ```
+## Project layout
+
+```
+src/                         React storefront
+  lib/api.ts                 typed fetch client for the REST API (auth, catalog, wishlist, cart)
+  lib/products.ts            product image helpers
+  contexts/                  AuthContext (JWT), CartContext (local), WishlistContext (backend)
+  pages/ components/         UI
+backend/
+  pom.xml                    Spring Boot 3.4.2 / Java 17
+  src/main/java/com/skinfinity/
+    SkinfinityApplication.java
+    config/                  Jackson (snake_case), Security + CORS + JWT filter
+    security/                JwtService, JwtAuthenticationFilter, UserDetailsService
+    auth/                    register/login, JWT issuance, /api/auth/**
+    user/ profile/           app_users + profiles (1:1)
+    category/ concern/       taxonomy + joins
+    product/                 catalog
+    wishlist/ cart/          authenticated state
+    seed/                    demo categories + concerns on first boot
+  src/main/resources/application.properties
+  src/test/java/...          JwtService unit tests
+```
 
 ## Scripts
 
-| Command | Description |
-|---------|-------------|
-| `npm run dev` | Start the Vite dev server |
-| `npm run build` | Production build into `dist/` |
-| `npm run preview` | Preview the production build |
-| `npm run typecheck` | Type-check the app (`tsc --noEmit`) |
-| `npm run lint` | Lint the source (ESLint) |
-
-## Project structure
-
-```
-├── public/
-│   ├── assets/            # images served at /assets/* (hero, categories, concerns, placeholder)
-│   └── favicon.svg        # site icon
-├── src/
-│   ├── lib/
-│   │   ├── supabase.ts    # Supabase client + shared types/helpers (Product, Profile, WishlistRow)
-│   │   └── products.ts    # product image fallback helpers
-│   ├── contexts/          # AuthContext, CartContext, WishlistContext
-│   ├── components/        # Navbar, ProductCard, CartDrawer
-│   ├── pages/             # Home, Category, Concern, Search, Cart, Checkout,
-│   │                      # Wishlist, Profile, Login, Info
-│   ├── App.tsx            # page routing (app-state based, no client router)
-│   └── main.tsx           # entry point
-└── supabase/
-    └── migrations/        # Postgres schema (products, categories, skin_concerns,
-                           # product_concerns, profiles, cart_items, wishlists)
+```bash
+npm run dev        # Vite dev server
+npm run build      # production build (dist/)
+npm run preview    # serve the built bundle
+npm run lint       # ESLint
+npm run typecheck  # tsc --noEmit
 ```
 
-## Data model
+## Notes & limitations
 
-- `categories` / `skin_concerns` — browsing taxonomy (public read)
-- `products` — catalog (public read)
-- `product_concerns` — many-to-many products ↔ skin concerns
-- `profiles` — per-user profile rows (own data only, RLS)
-- `cart_items` — schema reserved for server-side carts (the current app uses a
-  local-first cart persisted in `localStorage`)
-- `wishlists` — per-user saved products (own rows only, RLS)
-
-## Deployment
-
-The app is a static front-end. `npm run build` outputs `dist/`, which can be
-hosted on any static host (Vercel, Netlify, Cloudflare Pages, …). The Supabase
-project and env vars (`VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`) must be
-configured in the host's environment.
-
-CI for GitHub Actions is not configured yet; the build must pass before
-merging. See `.github/copilot-instructions.md` for architecture notes.
+- Cart stays local-first in the browser (localStorage); the cart REST API is
+  available for server-side sync.
+- The demo seeder creates categories and skin concerns only; products are
+  managed through the app/database — it does not invent fake product data.
+- The resume PDF is intentionally **not** modified by this project's changes.

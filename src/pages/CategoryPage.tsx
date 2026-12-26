@@ -1,7 +1,7 @@
 // src/pages/CategoryPage.tsx
 import { useEffect, useMemo, useState } from 'react';
-import { supabase } from '../lib/supabase';
-import type { Product } from '../lib/supabase';
+import { categoriesApi } from '../lib/api';
+import type { Product } from '../lib/api';
 import { useCart } from '../contexts/CartContext';
 import { useWishlist } from '../contexts/WishlistContext';
 import ProductCard from '../components/ProductCard';
@@ -24,26 +24,12 @@ export default function CategoryPage({ categorySlug }: CategoryPageProps) {
     async function loadProducts() {
       setLoading(true);
       try {
-        const { data: category, error: catErr } = await supabase
-          .from('categories')
-          .select('*')
-          .eq('slug', categorySlug)
-          .maybeSingle();
-
-        if (catErr) throw catErr;
-
+        const category = await categoriesApi.get(categorySlug).catch(() => null);
         if (mounted && category) {
           setCategoryName(category.name);
-
-          const { data: prods, error: prodErr } = await supabase
-            .from('products')
-            .select('*')
-            .eq('category_id', category.id)
-            .order('created_at', { ascending: false });
-
-          if (prodErr) throw prodErr;
-          if (mounted) setProducts((prods ?? []) as Product[]);
         }
+        const prods = await categoriesApi.products(categorySlug);
+        if (mounted) setProducts(prods);
       } catch (e) {
         console.error('Failed to load category products:', e);
       } finally {

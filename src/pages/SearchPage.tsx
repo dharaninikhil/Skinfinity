@@ -2,8 +2,8 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Search, X } from 'lucide-react';
-import { supabase } from '../lib/supabase';
-import type { Product } from '../lib/supabase';
+import { productsApi } from '../lib/api';
+import type { Product } from '../lib/api';
 import { useCart } from '../contexts/CartContext';
 import { useWishlist } from '../contexts/WishlistContext';
 import ProductCard from '../components/ProductCard';
@@ -45,16 +45,8 @@ export default function SearchPage({ query, onNavigate }: SearchPageProps) {
       setLoading(true);
       setError(null);
       try {
-        const escaped = q.replace(/[%_]/g, "");
-        const { data, error: fetchError } = await supabase
-          .from('products')
-          .select('*')
-          .or(`name.ilike.%${escaped}%,short_description.ilike.%${escaped}%,description.ilike.%${escaped}%`)
-          .order('created_at', { ascending: false })
-          .limit(24);
-
-        if (fetchError) throw fetchError;
-        if (mounted) setProducts((data ?? []) as Product[]);
+        const data = await productsApi.search(q);
+        if (mounted) setProducts(data);
       } catch (e) {
         console.error('Search failed:', e);
         if (mounted) {

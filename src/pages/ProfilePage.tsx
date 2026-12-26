@@ -1,8 +1,8 @@
 // src/pages/ProfilePage.tsx
 import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import { supabase } from '../lib/supabase';
-import type { Profile } from '../lib/supabase';
+import { profileApi } from '../lib/api';
+import type { Profile } from '../lib/api';
 import { User, LogOut, Edit2, Save } from 'lucide-react';
 
 type ProfilePageProps = {
@@ -21,19 +21,13 @@ export default function ProfilePage({ onNavigate }: ProfilePageProps) {
   const fetchProfile = useCallback(async () => {
     if (!user) return;
 
-    const { data, error } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('id', user.id)
-      .maybeSingle();
-
-    if (error) console.error('Profile fetch error:', error);
-
-    if (data) {
+    try {
+      const data = await profileApi.get();
       setProfile(data as Profile);
       setFullName(data.full_name ?? '');
       setSkinType(data.skin_type ?? '');
-    } else {
+    } catch (error) {
+      console.error('Profile fetch error:', error);
       setProfile(null);
     }
   }, [user]);
@@ -62,19 +56,11 @@ export default function ProfilePage({ onNavigate }: ProfilePageProps) {
 
     setSaving(true);
 
-    const { error } = await supabase
-      .from('profiles')
-      .update({ full_name: fullName, skin_type: skinType, updated_at: new Date().toISOString() })
-      .eq('id', user.id);
-
-    if (!error) {
-      setProfile((prev) =>
-        prev
-          ? { ...prev, full_name: fullName, skin_type: skinType, updated_at: new Date().toISOString() }
-          : { id: user.id, full_name: fullName, skin_type: skinType, avatar_url: null }
-      );
+    try {
+      const updated = await profileApi.update(fullName, skinType);
+      setProfile(updated);
       setIsEditing(false);
-    } else {
+    } catch (error) {
       console.error('Profile update error:', error);
     }
 

@@ -1,6 +1,6 @@
 // src/components/ProductCard.tsx
 import { Heart } from 'lucide-react';
-import type { Product } from '../lib/supabase';
+import type { Product } from '../lib/api';
 import { productImageSrc, handleProductImageError } from '../lib/products';
 
 export type ProductCardProps = {

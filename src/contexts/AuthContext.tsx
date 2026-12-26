@@ -1,13 +1,15 @@
 // src/contexts/AuthContext.tsx
-import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
-import { User } from '@supabase/supabase-js';
-import { supabase } from '../lib/supabase';
+// JWT auth against the Skinfinity Spring Boot backend (src/lib/api.ts).
+import { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import type { ReactNode } from 'react';
+import { authApi, getToken, setToken, clearToken, ApiError } from '../lib/api';
+import type { AuthUser } from '../lib/api';
 
-// Allowed skin types (adjust values to match your UI)
+// Allowed skin types (values match the backend registration payload)
 export type SkinType = 'oily' | 'dry' | 'combination' | 'normal' | 'sensitive' | 'other';
 
 type AuthContextType = {
-  user: User | null;
+  user: AuthUser | null;
   loading: boolean;
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (email: string, password: string, fullName: string, skinType?: SkinType) => Promise<void>;
@@ -17,68 +19,58 @@ type AuthContextType = {
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [user, setUser] = useState<User | null>(null);
+  const [user, setUser] = useState<AuthUser | null>(null);
   const [loading, setLoading] = useState(true);
 
+  // Restore the session from the stored token on boot.
   useEffect(() => {
     let mounted = true;
 
-    supabase.auth.getSession().then(({ data: { session } }) => {
-      if (!mounted) return;
-      setUser(session?.user ?? null);
-      setLoading(false);
-    });
+    const bootstrap = async () => {
+      const token = getToken();
+      if (!token) {
+        if (mounted) setLoading(false);
+        return;
+      }
+      try {
+        const me = await authApi.me();
+        if (mounted) setUser(me);
+      } catch (e) {
+        // Token missing/expired/invalid — drop it and stay signed out.
+        if (e instanceof ApiError && e.status !== 0) {
+          clearToken();
+        } else if (e instanceof ApiError && e.status === 0) {
+          // Backend unreachable — keep the token so the user can retry, but
+          // still treat them as signed out for this session.
+        }
+        if (mounted) setUser(null);
+      } finally {
+        if (mounted) setLoading(false);
+      }
+    };
 
-    const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
-      setUser(session?.user ?? null);
-    });
-
+    bootstrap();
     return () => {
       mounted = false;
-      subscription.unsubscribe();
     };
   }, []);
 
-  const signIn = async (email: string, password: string) => {
-    const { error } = await supabase.auth.signInWithPassword({ email, password });
-    if (error) throw error;
-  };
+  const signIn = useCallback(async (email: string, password: string) => {
+    const { token, user: authUser } = await authApi.login(email, password);
+    setToken(token);
+    setUser(authUser);
+  }, []);
 
-  const signUp = async (email: string, password: string, fullName: string, skinType?: SkinType) => {
-    const { data, error: signUpError } = await supabase.auth.signUp({ email, password });
-    if (signUpError) throw signUpError;
+  const signUp = useCallback(async (email: string, password: string, fullName: string, skinType?: SkinType) => {
+    const { token, user: authUser } = await authApi.register(email, password, fullName, skinType ?? 'other');
+    setToken(token);
+    setUser(authUser);
+  }, []);
 
-    if (!data?.user) return;
-
-    // When email confirmation is enabled, signUp returns a user but no session.
-    // Don't try to insert a profile here (RLS requires a session) — the profile
-    // can be created on the first sign-in instead.
-    if (!data?.session) {
-      console.info('Account created. Confirm your email before signing in.');
-      return;
-    }
-
-    const profile = {
-      id: data.user.id,
-      full_name: fullName,
-      // snake_case to match the profiles table
-      skin_type: skinType ?? null,
-    };
-
-    const { error: insertError } = await supabase
-      .from('profiles')
-      .upsert(profile, { onConflict: 'id' });
-
-    if (insertError) {
-      // The account exists — don't fail the whole flow. Surface it in the console.
-      console.error('Could not create profile row:', insertError);
-    }
-  };
-
-  const signOut = async () => {
-    const { error } = await supabase.auth.signOut();
-    if (error) throw error;
-  };
+  const signOut = useCallback(async () => {
+    clearToken();
+    setUser(null);
+  }, []);
 
   return (
     <AuthContext.Provider value={{ user, loading, signIn, signUp, signOut }}>

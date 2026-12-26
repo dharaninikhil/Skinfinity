@@ -11,6 +11,10 @@ dist
 dist-ssr
 *.local
 
+# Backend build artifacts and local env
+backend/target/
+backend/.env
+
 .vscode/*
 !.vscode/extensions.json
 .idea

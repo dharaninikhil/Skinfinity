@@ -1,7 +1,8 @@
 // src/pages/HomePage.tsx
 import { Sparkles } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { supabase, Product, Category } from '../lib/supabase';
+import { productsApi, categoriesApi } from '../lib/api';
+import type { Product, Category } from '../lib/api';
 import { useCart } from '../contexts/CartContext';
 import { useWishlist } from '../contexts/WishlistContext';
 import ProductCard from '../components/ProductCard';
@@ -55,13 +56,8 @@ export default function HomePage({ onNavigate }: HomePageProps) {
 
     const fetchNewProducts = async () => {
       try {
-        const { data } = await supabase
-          .from('products')
-          .select('*')
-          .eq('is_new', true)
-          .order('created_at', { ascending: false })
-          .limit(100);
-        if (mounted && data) setNewProducts(data);
+        const data = await productsApi.newArrivals();
+        if (mounted) setNewProducts(data);
       } catch (e) {
         console.error('fetchNewProducts error', e);
       }
@@ -69,12 +65,8 @@ export default function HomePage({ onNavigate }: HomePageProps) {
 
     const fetchCategories = async () => {
       try {
-        const { data } = await supabase
-          .from('categories')
-          .select('*')
-          .order('display_order', { ascending: true })
-          .limit(20);
-        if (mounted && data) setCategories(data);
+        const data = await categoriesApi.list();
+        if (mounted) setCategories(data);
       } catch (e) {
         console.error('fetchCategories error', e);
       }

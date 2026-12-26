@@ -1,7 +1,7 @@
 // src/lib/products.ts
 // Shared helpers for product imagery (fallbacks + safe handlers).
 import type { SyntheticEvent } from 'react';
-import type { Product } from './supabase';
+import type { Product } from './api';
 
 export const PRODUCT_IMAGE_FALLBACK = '/assets/placeholder/product.svg';
 

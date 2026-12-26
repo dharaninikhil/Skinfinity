@@ -1,6 +1,6 @@
 // src/contexts/CartContext.tsx
 import { createContext, useContext, useEffect, useMemo, useState, ReactNode } from 'react';
-import type { Product } from '../lib/supabase';
+import type { Product } from '../lib/api';
 
 type CartEntry = {
   product: Product;

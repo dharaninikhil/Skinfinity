@@ -296,7 +296,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
               { slug: 'pores', name: 'Pores' },
               { slug: 'dullness-tone', name: 'Dullness & Tone' },
               { slug: 'wrinkles', name: 'Wrinkles' },
-              { slug: 'sensitive', name: 'Sensitive Skin' },
+              { slug: 'sensitive-skin', name: 'Sensitive Skin' },
               { slug: 'dry-dehydrated', name: 'Dry & Dehydrated' },
             ].map((concern) => {
               const slug = normalizeSlug(concern.slug);

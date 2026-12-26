@@ -30,9 +30,13 @@ public class ConcernService {
 
     @Transactional(readOnly = true)
     public SkinConcern getBySlug(String slug) {
-        return concernRepository.findBySlugIgnoreCase(slug)
-                .orElseGet(() -> concernRepository.findBySlugIgnoreCase(slug.trim().toLowerCase().replace(" ", "-"))
-                        .orElseThrow(() -> ApiException.notFound("Concern not found: " + slug)));
+        String normalized = slug.trim().toLowerCase().replace(" ", "-");
+        String raw = slug.trim();
+        return concernRepository.findBySlugIgnoreCase(normalized)
+                .or(() -> concernRepository.findByNameIgnoreCase(raw))
+                .or(() -> concernRepository.findByNameIgnoreCase(normalized))
+                .or(() -> concernRepository.findFirstByNameContainingIgnoreCase(raw))
+                .orElseThrow(() -> ApiException.notFound("Concern not found: " + slug));
     }
 
     @Transactional(readOnly = true)

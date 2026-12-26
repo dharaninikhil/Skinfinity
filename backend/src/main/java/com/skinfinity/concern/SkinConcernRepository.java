@@ -11,4 +11,8 @@ public interface SkinConcernRepository extends JpaRepository<SkinConcern, UUID> 
     List<SkinConcern> findAllByOrderByDisplayOrderAsc();
 
     Optional<SkinConcern> findBySlugIgnoreCase(String slug);
+
+    Optional<SkinConcern> findByNameIgnoreCase(String name);
+
+    Optional<SkinConcern> findFirstByNameContainingIgnoreCase(String name);
 }

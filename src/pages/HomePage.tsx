@@ -1,9 +1,17 @@
 // src/pages/HomePage.tsx
-import { Sparkles, Heart } from 'lucide-react';
+import { Sparkles } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { supabase, Product, Category } from '../lib/supabase';
 import { useCart } from '../contexts/CartContext';
 import { useWishlist } from '../contexts/WishlistContext';
+import ProductCard from '../components/ProductCard';
+
+const REQUIRED_CATEGORIES: Category[] = [
+  { id: 'sunscreen', name: 'Sunscreen', slug: 'sunscreen' },
+  { id: 'lipcare', name: 'Lip Care', slug: 'lipcare' },
+  { id: 'sets', name: 'Sets', slug: 'sets' },
+  { id: 'merchandise', name: 'Merchandise', slug: 'merchandise' },
+];
 
 type HomePageProps = {
   onNavigate: (page: string) => void;
@@ -20,7 +28,7 @@ const CATEGORY_IMAGES: Record<string, string> = {
   lipcare: '/assets/categories/lipcare.jpeg',
   sets: '/assets/categories/sets.webp',
   merchandise: '/assets/categories/merchandise.webp',
-  default: '/assets/categories/default.jpg',
+  default: '/assets/placeholder/product.svg',
 };
 
 const normalizeSlug = (s?: string | null) =>
@@ -43,49 +51,41 @@ export default function HomePage({ onNavigate }: HomePageProps) {
   const [subscribed, setSubscribed] = useState(false);
 
   useEffect(() => {
+    let mounted = true;
+
+    const fetchNewProducts = async () => {
+      try {
+        const { data } = await supabase
+          .from('products')
+          .select('*')
+          .eq('is_new', true)
+          .order('created_at', { ascending: false })
+          .limit(100);
+        if (mounted && data) setNewProducts(data);
+      } catch (e) {
+        console.error('fetchNewProducts error', e);
+      }
+    };
+
+    const fetchCategories = async () => {
+      try {
+        const { data } = await supabase
+          .from('categories')
+          .select('*')
+          .order('display_order', { ascending: true })
+          .limit(20);
+        if (mounted && data) setCategories(data);
+      } catch (e) {
+        console.error('fetchCategories error', e);
+      }
+    };
+
     fetchNewProducts();
     fetchCategories();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    return () => {
+      mounted = false;
+    };
   }, []);
-
-  async function fetchNewProducts() {
-    try {
-      const { data } = await supabase
-        .from('products')
-        .select('*')
-        .eq('is_new', true)
-        .order('created_at', { ascending: false })
-        .limit(100);
-      if (data) setNewProducts(data);
-    } catch (e) {
-      console.error('fetchNewProducts error', e);
-    }
-  }
-
-  async function fetchCategories() {
-    try {
-      const { data } = await supabase
-        .from('categories')
-        .select('*')
-        .order('display_order', { ascending: true })
-        .limit(20);
-      if (data) setCategories(data);
-    } catch (e) {
-      console.error('fetchCategories error', e);
-    }
-  }
-
-  const getProductImage = (product: Product) => {
-    if ((product as any).image_url) return (product as any).image_url;
-    return `/assets/new/${product.id}.jpg`;
-  };
-
-  const REQUIRED_CATEGORIES: Category[] = [
-    { id: 'sunscreen', name: 'Sunscreen', slug: 'sunscreen' } as Category,
-    { id: 'lipcare', name: 'Lip Care', slug: 'lipcare' } as Category,
-    { id: 'sets', name: 'Sets', slug: 'sets' } as Category,
-    { id: 'merchandise', name: 'Merchandise', slug: 'merchandise' } as Category,
-  ];
 
   const displayedCategories = useMemo(() => {
     const map = new Map<string, Category>();
@@ -96,24 +96,10 @@ export default function HomePage({ onNavigate }: HomePageProps) {
     }
     for (const rc of REQUIRED_CATEGORIES) {
       const key = dedupeKey(rc.slug ?? rc.name);
-      if (!map.has(key)) map.set(key, { ...rc, slug: rc.slug } as Category);
+      if (!map.has(key)) map.set(key, { ...rc });
     }
     return Array.from(map.values());
   }, [categories]);
-
-  const inr = useMemo(
-    () =>
-      new Intl.NumberFormat('en-IN', {
-        style: 'currency',
-        currency: 'INR',
-        maximumFractionDigits: 0,
-      }),
-    []
-  );
-
-  // Safe price formatter to avoid passing undefined to Intl.NumberFormat.format
-  const formatPrice = (p?: number | string | null) =>
-    p != null && p !== '' && !Number.isNaN(Number(p)) ? inr.format(Number(p)) : '—';
 
   // Helper: produce variants for a given concern/category slug
   const makeVariants = (basePath: string, slug: string) => {
@@ -134,7 +120,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
     try {
       const variantsRaw = el.dataset.variants;
       if (!variantsRaw) {
-        el.src = el.dataset.fallback ?? '/assets/concerns/default.jpg';
+        el.src = el.dataset.fallback ?? '/assets/placeholder/product.svg';
         return;
       }
       const variants: string[] = JSON.parse(variantsRaw);
@@ -145,10 +131,10 @@ export default function HomePage({ onNavigate }: HomePageProps) {
         el.src = variants[nextIndex];
       } else {
         // exhausted variants -> fallback
-        el.src = el.dataset.fallback ?? '/assets/concerns/default.jpg';
+        el.src = el.dataset.fallback ?? '/assets/placeholder/product.svg';
       }
-    } catch (err) {
-      el.src = el.dataset.fallback ?? '/assets/concerns/default.jpg';
+    } catch {
+      el.src = el.dataset.fallback ?? '/assets/placeholder/product.svg';
     }
   };
 
@@ -156,7 +142,6 @@ export default function HomePage({ onNavigate }: HomePageProps) {
     e.preventDefault();
     // Local only — integrate with your API or service as needed.
     if (!newsletterEmail.trim()) return;
-    console.log('Subscribe request for', newsletterEmail);
     setSubscribed(true);
     setNewsletterEmail('');
     setTimeout(() => setSubscribed(false), 3500); // visual feedback
@@ -243,110 +228,18 @@ export default function HomePage({ onNavigate }: HomePageProps) {
                 showAllNew ? 'duration-300' : ''
               }`}
             >
-              {(showAllNew ? newProducts : newProducts.slice(0, 4)).map((product) => {
-                const qty = qtyFor(product);
-                const outOfStock = product.stock_quantity === 0;
-                return (
-                  <div
-                    key={product.id}
-                    className="group bg-white rounded-2xl overflow-hidden shadow hover:shadow-xl transition-all transform hover:-translate-y-1 relative"
-                  >
-                    {qty > 0 && (
-                      <div className="absolute top-3 left-3 z-20 text-xs font-semibold px-2 py-0.5 rounded-full bg-white/80 text-rose-600">
-                        {qty}
-                      </div>
-                    )}
-
-                    <div className="aspect-square bg-gray-100 relative overflow-hidden">
-                      {/* Wishlist heart button (CategoryPage style) */}
-                      <button
-                        onClick={(ev) => {
-                          ev.stopPropagation();
-                          toggleWishlist(product);
-                        }}
-                        aria-pressed={isInWishlist(product.id)}
-                        aria-label={isInWishlist(product.id) ? 'Remove from wishlist' : 'Add to wishlist'}
-                        className={`absolute top-3 right-14 p-2 rounded-full shadow-sm transition-transform transform hover:scale-105 focus:outline-none ${
-                          isInWishlist(product.id) ? 'bg-white' : 'bg-white'
-                        }`}
-                        title={isInWishlist(product.id) ? 'Remove from wishlist' : 'Add to wishlist'}
-                      >
-                        <Heart className={`w-5 h-5 ${isInWishlist(product.id) ? 'text-rose-600' : 'text-gray-600'}`} />
-                      </button>
-
-                      <img
-                        src={getProductImage(product)}
-                        alt={product.name}
-                        className="w-full h-full object-cover"
-                        loading="lazy"
-                      />
-                      <div className="absolute top-3 left-3 text-xs px-3 py-1 rounded-full bg-rose-500 text-white">
-                        New
-                      </div>
-                      {outOfStock && (
-                        <div className="absolute inset-0 bg-black/40 flex items-center justify-center">
-                          <span className="bg-white text-gray-900 px-3 py-1 rounded-full text-sm font-medium">
-                            Out of stock
-                          </span>
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="p-4 md:p-6">
-                      <h3 className="font-medium text-gray-900 mb-1 line-clamp-2">{product.name}</h3>
-                      <p className="text-sm text-gray-600 mb-3 line-clamp-2">{product.short_description}</p>
-
-                      <div className="flex items-center justify-between">
-                        <div className="flex items-center gap-3">
-                          <span className="text-lg font-semibold text-gray-900">
-                            {formatPrice(product.price)}
-                          </span>
-                          {qty > 0 && <span className="text-sm text-gray-500">· {qty} in cart</span>}
-                        </div>
-
-                        <div className="flex items-center gap-2">
-                          {qty > 0 ? (
-                            <>
-                              <button
-                                onClick={() => removeItem(product, 1)}
-                                className="px-3 py-1.5 rounded-full text-sm font-medium bg-gray-100 hover:bg-gray-200 transition"
-                              >
-                                −
-                              </button>
-                              <div className="px-3 py-1.5 rounded-full text-sm font-semibold bg-white border">
-                                {qty}
-                              </div>
-                              <button
-                                onClick={() => addItem(product, 1)}
-                                disabled={outOfStock}
-                                className={`px-3 py-1.5 rounded-full text-sm font-medium transition ${
-                                  outOfStock
-                                    ? 'bg-gray-200 text-gray-500 cursor-not-allowed'
-                                    : 'bg-rose-600 text-white hover:bg-rose-700'
-                                }`}
-                              >
-                                +
-                              </button>
-                            </>
-                          ) : (
-                            <button
-                              onClick={() => addItem(product, 1)}
-                              disabled={outOfStock}
-                              className={`px-1 text-sm font-medium transition ${
-                                outOfStock
-                                  ? 'text-gray-400 cursor-not-allowed'
-                                  : 'text-rose-600 hover:text-rose-700'
-                              }`}
-                            >
-                              Add to Cart
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    </div>
-                  </div>
-                );
-              })}
+              {(showAllNew ? newProducts : newProducts.slice(0, 4)).map((product) => (
+                <ProductCard
+                  key={product.id}
+                  product={product}
+                  qty={qtyFor(product)}
+                  onAdd={(p) => addItem(p, 1)}
+                  onRemove={(p) => removeItem(p, 1)}
+                  onToggleWishlist={(p) => toggleWishlist(p)}
+                  isWished={isInWishlist(product.id)}
+                  showNewBadge
+                />
+              ))}
             </div>
           </div>
         </section>
@@ -379,7 +272,10 @@ export default function HomePage({ onNavigate }: HomePageProps) {
                       alt={name}
                       className="absolute inset-0 w-full h-full object-cover"
                       onError={(e) => {
-                        (e.currentTarget as HTMLImageElement).src = CATEGORY_IMAGES.default;
+                        const el = e.currentTarget;
+                        if (el.dataset.fallbackApplied) return;
+                        el.dataset.fallbackApplied = '1';
+                        el.src = CATEGORY_IMAGES.default;
                       }}
                       loading="lazy"
                     />
@@ -428,7 +324,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
                       className="absolute inset-0 w-full h-full object-cover"
                       data-variants={JSON.stringify(variants)}
                       data-tried="0"
-                      data-fallback="/assets/concerns/default.jpg"
+                      data-fallback="/assets/placeholder/product.svg"
                       onError={handleImageError}
                       loading="lazy"
                     />
@@ -454,7 +350,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
                 className="text-white text-xl font-semibold mb-3 inline-block"
                 aria-label="Navigate to home"
               >
-                Skinfinitys
+                Skinfinity
               </button>
               <p className="text-sm text-gray-300">
                 Curated Korean skincare, conscious ingredients, and simple routines for healthy, glowing skin.
@@ -580,7 +476,7 @@ export default function HomePage({ onNavigate }: HomePageProps) {
             </div>
 
             <div className="border-t border-gray-800 mt-8 pt-6 text-sm text-gray-400 flex flex-col md:flex-row items-center justify-between">
-              <div>© {new Date().getFullYear()} Skinfinitys. All rights reserved.</div>
+              <div>© {new Date().getFullYear()} Skinfinity. All rights reserved.</div>
               <div className="mt-3 md:mt-0">Made with ❤️ · Ships across India</div>
             </div>
           </div>

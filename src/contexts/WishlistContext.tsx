@@ -1,27 +1,21 @@
 // src/contexts/WishlistContext.tsx
-import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
-import { supabase } from '../lib/supabase';
+import { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { supabase, isProduct, wishlistItemProductId } from '../lib/supabase';
+import type { Product, WishlistItem, WishlistRow } from '../lib/supabase';
 import { useAuth } from './AuthContext';
-import type { Product } from '../lib/supabase';
-
-type WishlistRow = {
-  id?: string;
-  user_id?: string | null;
-  product_id?: string;
-  product_json?: any;
-  created_at?: string;
-};
 
 type WishlistContextValue = {
-  items: Array<Product | WishlistRow>;
+  items: WishlistItem[];
   isInWishlist: (productId?: string | null) => boolean;
   toggleWishlist: (product: Product) => Promise<void>;
   addToWishlist: (product: Product) => Promise<void>;
   removeFromWishlist: (productId: string) => Promise<void>;
+  clearWishlist: () => Promise<void>;
   loading: boolean;
 };
 
 const WishlistContext = createContext<WishlistContextValue | undefined>(undefined);
+const LOCAL_KEY = 'skin_wishlist';
 
 export const useWishlist = (): WishlistContextValue => {
   const ctx = useContext(WishlistContext);
@@ -31,32 +25,32 @@ export const useWishlist = (): WishlistContextValue => {
 
 export function WishlistProvider({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
-  const [items, setItems] = useState<Array<Product | WishlistRow>>([]);
+  const [items, setItems] = useState<WishlistItem[]>([]);
   const [loading, setLoading] = useState(false);
-  const LOCAL_KEY = 'skin_wishlist';
 
-  const emit = useCallback((action: 'add' | 'remove', payload: any) => {
+  const emit = useCallback((action: 'add' | 'remove') => {
     try {
-      window.dispatchEvent(new CustomEvent('wishlist:changed', { detail: { action, payload } }));
+      window.dispatchEvent(new CustomEvent('wishlist:changed', { detail: { action } }));
     } catch {
       /* noop */
     }
   }, []);
 
-  const loadLocal = useCallback(() => {
+  const loadLocal = useCallback((): Product[] => {
     try {
       const raw = localStorage.getItem(LOCAL_KEY);
       if (!raw) return [];
       const parsed = JSON.parse(raw);
-      return Array.isArray(parsed) ? parsed : [];
+      if (!Array.isArray(parsed)) return [];
+      return parsed.filter((p) => isProduct(p));
     } catch {
       return [];
     }
   }, []);
 
-  const saveLocal = useCallback((arr: any[]) => {
+  const saveLocal = useCallback((products: Product[]) => {
     try {
-      localStorage.setItem(LOCAL_KEY, JSON.stringify(arr));
+      localStorage.setItem(LOCAL_KEY, JSON.stringify(products));
     } catch (e) {
       console.warn('wishlist saveLocal failed', e);
     }
@@ -65,12 +59,12 @@ export function WishlistProvider({ children }: { children: React.ReactNode }) {
   // Load wishlist (server for logged-in; local for anonymous)
   useEffect(() => {
     let mounted = true;
+
     const load = async () => {
       setLoading(true);
       try {
         if (!user) {
-          const local = loadLocal();
-          if (mounted) setItems(local);
+          if (mounted) setItems(loadLocal());
           return;
         }
 
@@ -83,8 +77,8 @@ export function WishlistProvider({ children }: { children: React.ReactNode }) {
         if (error) {
           console.error('Wishlist load error', error);
           if (mounted) setItems([]);
-        } else {
-          if (mounted) setItems(data || []);
+        } else if (mounted) {
+          setItems((data ?? []) as WishlistRow[]);
         }
       } catch (e) {
         console.error('Wishlist load unexpected error', e);
@@ -103,43 +97,26 @@ export function WishlistProvider({ children }: { children: React.ReactNode }) {
   const isInWishlist = useCallback(
     (productId?: string | null) => {
       if (!productId) return false;
-      return items.some((it) => {
-        if (!it) return false;
-        // product object
-        // @ts-ignore
-        if (it.id && it.name) return it.id === productId;
-        const r = it as WishlistRow;
-        if (r.product_id) return r.product_id === productId;
-        if (r.product_json) {
-          const pj = typeof r.product_json === 'string' ? (() => { try { return JSON.parse(r.product_json); } catch { return null; } })() : r.product_json;
-          return pj?.id === productId;
-        }
-        return false;
-      });
+      return items.some((it) => wishlistItemProductId(it) === productId);
     },
     [items]
   );
 
+  const removeFromList = useCallback((productId: string) => {
+    setItems((prev) => prev.filter((it) => wishlistItemProductId(it) !== productId));
+  }, []);
+
   const addToWishlist = useCallback(
     async (product: Product) => {
       if (!product?.id) return;
+
       // optimistic local update
       setItems((prev) => {
-        if (prev.some((it) => {
-          // @ts-ignore
-          if (it.id && it.name) return it.id === product.id;
-          const r = it as WishlistRow;
-          if (r.product_id) return r.product_id === product.id;
-          if (r.product_json) {
-            const pj = typeof r.product_json === 'string' ? (() => { try { return JSON.parse(r.product_json); } catch { return null; } })() : r.product_json;
-            return pj?.id === product.id;
-          }
-          return false;
-        })) return prev;
-        return [{ ...product }, ...prev];
+        if (prev.some((it) => wishlistItemProductId(it) === product.id)) return prev;
+        return [product, ...prev];
       });
 
-      emit('add', product);
+      emit('add');
 
       if (!user) {
         const cur = loadLocal();
@@ -151,63 +128,34 @@ export function WishlistProvider({ children }: { children: React.ReactNode }) {
 
       try {
         const payload = { user_id: user.id, product_id: product.id, product_json: product };
-        const { data, error } = await supabase.from('wishlists').insert([payload]).select().single();
+        const { data, error } = await supabase
+          .from('wishlists')
+          .insert([payload])
+          .select()
+          .single();
+
         if (error) {
           console.error('wishlist insert error', error);
-          // rollback optimistic
-          setItems((prev) => prev.filter((it) => {
-            // @ts-ignore
-            if (it.id && it.name) return it.id !== product.id;
-            const r = it as WishlistRow;
-            if (r.product_id) return r.product_id !== product.id;
-            if (r.product_json) {
-              const pj = typeof r.product_json === 'string' ? (() => { try { return JSON.parse(r.product_json); } catch { return null; } })() : r.product_json;
-              return pj?.id !== product.id;
-            }
-            return true;
-          }));
-        } else {
-          // replace optimistic product with server row (includes id)
-          setItems((prev) => {
-            const filtered = prev.filter((it) => {
-              // @ts-ignore
-              if (it.id && it.name) return it.id !== product.id;
-              const r = it as WishlistRow;
-              if (r.product_id) return r.product_id !== product.id;
-              if (r.product_json) {
-                const pj = typeof r.product_json === 'string' ? (() => { try { return JSON.parse(r.product_json); } catch { return null; } })() : r.product_json;
-                return pj?.id !== product.id;
-              }
-              return true;
-            });
-            return [data as WishlistRow, ...filtered];
-          });
+          // rollback optimistic update
+          removeFromList(product.id);
+        } else if (data) {
+          // replace optimistic product with the server row (includes id)
+          setItems((prev) => prev.filter((it) => wishlistItemProductId(it) !== product.id));
+          setItems((prev) => [data as WishlistRow, ...prev]);
         }
       } catch (e) {
         console.error('addToWishlist unexpected error', e);
       }
     },
-    [user, emit, loadLocal, saveLocal]
+    [user, emit, loadLocal, saveLocal, removeFromList]
   );
 
   const removeFromWishlist = useCallback(
     async (productId: string) => {
       if (!productId) return;
-      setItems((prev) =>
-        prev.filter((it) => {
-          // @ts-ignore
-          if (it.id && it.name) return it.id !== productId;
-          const r = it as WishlistRow;
-          if (r.product_id) return r.product_id !== productId;
-          if (r.product_json) {
-            const pj = typeof r.product_json === 'string' ? (() => { try { return JSON.parse(r.product_json); } catch { return null; } })() : r.product_json;
-            return pj?.id !== productId;
-          }
-          return true;
-        })
-      );
 
-      emit('remove', { product_id: productId });
+      setItems((prev) => prev.filter((it) => wishlistItemProductId(it) !== productId));
+      emit('remove');
 
       if (!user) {
         const cur = loadLocal();
@@ -216,12 +164,19 @@ export function WishlistProvider({ children }: { children: React.ReactNode }) {
       }
 
       try {
-        const { error } = await supabase.from('wishlists').delete().match({ user_id: user.id, product_id: productId });
+        const { error } = await supabase
+          .from('wishlists')
+          .delete()
+          .match({ user_id: user.id, product_id: productId });
+
         if (error) {
           console.error('wishlist delete error', error);
           // reload to resync
-          const { data } = await supabase.from('wishlists').select('id, product_id, product_json, created_at').eq('user_id', user.id);
-          setItems(data || []);
+          const { data } = await supabase
+            .from('wishlists')
+            .select('id, product_id, product_json, created_at')
+            .eq('user_id', user.id);
+          setItems((data ?? []) as WishlistRow[]);
         }
       } catch (e) {
         console.error('removeFromWishlist unexpected error', e);
@@ -229,6 +184,20 @@ export function WishlistProvider({ children }: { children: React.ReactNode }) {
     },
     [user, emit, loadLocal, saveLocal]
   );
+
+  const clearWishlist = useCallback(async () => {
+    if (!user) {
+      saveLocal([]);
+      setItems([]);
+      emit('remove');
+      return;
+    }
+
+    const { error } = await supabase.from('wishlists').delete().eq('user_id', user.id);
+    if (error) console.error('wishlist clear error', error);
+    setItems([]);
+    emit('remove');
+  }, [user, saveLocal, emit]);
 
   const toggleWishlist = useCallback(
     async (product: Product) => {
@@ -240,7 +209,7 @@ export function WishlistProvider({ children }: { children: React.ReactNode }) {
   );
 
   return (
-    <WishlistContext.Provider value={{ items, isInWishlist, toggleWishlist, addToWishlist, removeFromWishlist, loading }}>
+    <WishlistContext.Provider value={{ items, isInWishlist, toggleWishlist, addToWishlist, removeFromWishlist, clearWishlist, loading }}>
       {children}
     </WishlistContext.Provider>
   );

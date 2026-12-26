@@ -6,9 +6,7 @@ import { CartProvider } from './contexts/CartContext';
 import App from './App';
 import './index.css';
 
-console.log('Starting app...');
 const root = document.getElementById('root');
-console.log('Root element:', root);
 
 if (root) {
   ReactDOM.createRoot(root).render(
@@ -22,7 +20,6 @@ if (root) {
       </AuthProvider>
     </StrictMode>
   );
-  console.log('App rendered');
 } else {
   console.error('Root element not found');
 }

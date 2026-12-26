@@ -1,16 +1,15 @@
-// src/context/AuthContext.tsx (or wherever your file lives)
+// src/contexts/AuthContext.tsx
 import { createContext, useContext, useEffect, useState, ReactNode } from 'react';
 import { User } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
 
-// Define allowed skin types (adjust values to match your UI)
+// Allowed skin types (adjust values to match your UI)
 export type SkinType = 'oily' | 'dry' | 'combination' | 'normal' | 'sensitive' | 'other';
 
 type AuthContextType = {
   user: User | null;
   loading: boolean;
   signIn: (email: string, password: string) => Promise<void>;
-  // add skinType here
   signUp: (email: string, password: string, fullName: string, skinType?: SkinType) => Promise<void>;
   signOut: () => Promise<void>;
 };
@@ -22,7 +21,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    let mounted = true;
+
     supabase.auth.getSession().then(({ data: { session } }) => {
+      if (!mounted) return;
       setUser(session?.user ?? null);
       setLoading(false);
     });
@@ -31,7 +33,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setUser(session?.user ?? null);
     });
 
-    return () => subscription.unsubscribe();
+    return () => {
+      mounted = false;
+      subscription.unsubscribe();
+    };
   }, []);
 
   const signIn = async (email: string, password: string) => {
@@ -39,27 +44,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (error) throw error;
   };
 
-  // updated signUp to accept skinType and return errors if insert fails
   const signUp = async (email: string, password: string, fullName: string, skinType?: SkinType) => {
     const { data, error: signUpError } = await supabase.auth.signUp({ email, password });
     if (signUpError) throw signUpError;
 
-    // If the auth signup returned a user, create the profile row
-    if (data?.user) {
-      const profile = {
-        id: data.user.id,
-        full_name: fullName,
-        // use snake_case to match typical Supabase/Postgres column naming
-        skin_type: skinType ?? null,
-        // add any other profile fields here
-      };
+    if (!data?.user) return;
 
-      const { error: insertError } = await supabase.from('profiles').insert([profile]);
-      if (insertError) {
-        // Optionally you may want to rollback the created auth user if profile insert fails
-        // await supabase.auth.admin.deleteUser(data.user.id) // requires admin privileges
-        throw insertError;
-      }
+    // When email confirmation is enabled, signUp returns a user but no session.
+    // Don't try to insert a profile here (RLS requires a session) — the profile
+    // can be created on the first sign-in instead.
+    if (!data?.session) {
+      console.info('Account created. Confirm your email before signing in.');
+      return;
+    }
+
+    const profile = {
+      id: data.user.id,
+      full_name: fullName,
+      // snake_case to match the profiles table
+      skin_type: skinType ?? null,
+    };
+
+    const { error: insertError } = await supabase
+      .from('profiles')
+      .upsert(profile, { onConflict: 'id' });
+
+    if (insertError) {
+      // The account exists — don't fail the whole flow. Surface it in the console.
+      console.error('Could not create profile row:', insertError);
     }
   };
 

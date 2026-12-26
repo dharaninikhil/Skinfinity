@@ -1,6 +1,8 @@
-import { useEffect, useState } from 'react';
+// src/pages/ProfilePage.tsx
+import { useCallback, useEffect, useState } from 'react';
 import { useAuth } from '../contexts/AuthContext';
-import { supabase, Profile } from '../lib/supabase';
+import { supabase } from '../lib/supabase';
+import type { Profile } from '../lib/supabase';
 import { User, LogOut, Edit2, Save } from 'lucide-react';
 
 type ProfilePageProps = {
@@ -16,29 +18,44 @@ export default function ProfilePage({ onNavigate }: ProfilePageProps) {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
-  useEffect(() => {
-    if (user) {
-      fetchProfile();
-    }
-  }, [user]);
-
-  const fetchProfile = async () => {
+  const fetchProfile = useCallback(async () => {
     if (!user) return;
 
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('profiles')
       .select('*')
       .eq('id', user.id)
       .maybeSingle();
 
-    if (data) {
-      setProfile(data);
-      setFullName(data.full_name);
-      setSkinType(data.skin_type);
-    }
+    if (error) console.error('Profile fetch error:', error);
 
-    setLoading(false);
-  };
+    if (data) {
+      setProfile(data as Profile);
+      setFullName(data.full_name ?? '');
+      setSkinType(data.skin_type ?? '');
+    } else {
+      setProfile(null);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    if (!user) {
+      setLoading(false);
+      return;
+    }
+    let mounted = true;
+
+    const load = async () => {
+      setLoading(true);
+      await fetchProfile();
+      if (mounted) setLoading(false);
+    };
+
+    load();
+    return () => {
+      mounted = false;
+    };
+  }, [user, fetchProfile]);
 
   const handleSave = async () => {
     if (!user) return;
@@ -51,8 +68,14 @@ export default function ProfilePage({ onNavigate }: ProfilePageProps) {
       .eq('id', user.id);
 
     if (!error) {
-      setProfile({ ...profile!, full_name: fullName, skin_type: skinType });
+      setProfile((prev) =>
+        prev
+          ? { ...prev, full_name: fullName, skin_type: skinType, updated_at: new Date().toISOString() }
+          : { id: user.id, full_name: fullName, skin_type: skinType, avatar_url: null }
+      );
       setIsEditing(false);
+    } else {
+      console.error('Profile update error:', error);
     }
 
     setSaving(false);
@@ -62,6 +85,26 @@ export default function ProfilePage({ onNavigate }: ProfilePageProps) {
     await signOut();
     onNavigate('home');
   };
+
+  if (!user) {
+    return (
+      <div className="min-h-screen bg-gray-50 py-20 px-6">
+        <div className="max-w-md mx-auto text-center">
+          <User className="w-12 h-12 mx-auto mb-4 text-gray-400" />
+          <h1 className="text-2xl font-semibold text-gray-900 mb-2">Not signed in</h1>
+          <p className="text-gray-600 mb-6">
+            Sign in to view and edit your profile.
+          </p>
+          <button
+            onClick={() => onNavigate('login')}
+            className="px-6 py-3 rounded-full bg-rose-600 text-white font-medium hover:bg-rose-700 transition"
+          >
+            Sign in
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   if (loading) {
     return (
@@ -82,7 +125,7 @@ export default function ProfilePage({ onNavigate }: ProfilePageProps) {
             <h1 className="text-2xl font-light text-white mb-2">
               {profile?.full_name || 'Your Profile'}
             </h1>
-            <p className="text-rose-100">{user?.email}</p>
+            <p className="text-rose-100">{user.email}</p>
           </div>
 
           <div className="px-8 py-8">
@@ -110,9 +153,7 @@ export default function ProfilePage({ onNavigate }: ProfilePageProps) {
 
             <div className="space-y-6">
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
-                  Full Name
-                </label>
+                <label className="block text-sm font-medium text-gray-700 mb-2">Full Name</label>
                 {isEditing ? (
                   <input
                     type="text"
@@ -128,9 +169,7 @@ export default function ProfilePage({ onNavigate }: ProfilePageProps) {
               </div>
 
               <div>
-                <label className="block text-sm font-medium text-gray-700 mb-2">
-                  Skin Type
-                </label>
+                <label className="block text-sm font-medium text-gray-700 mb-2">Skin Type</label>
                 {isEditing ? (
                   <select
                     value={skinType}
@@ -155,9 +194,7 @@ export default function ProfilePage({ onNavigate }: ProfilePageProps) {
                 <label className="block text-sm font-medium text-gray-700 mb-2">
                   Email Address
                 </label>
-                <p className="text-gray-900 px-4 py-3 bg-gray-50 rounded-lg">
-                  {user?.email}
-                </p>
+                <p className="text-gray-900 px-4 py-3 bg-gray-50 rounded-lg">{user.email}</p>
               </div>
             </div>
 

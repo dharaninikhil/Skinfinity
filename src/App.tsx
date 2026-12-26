@@ -1,3 +1,4 @@
+// src/App.tsx
 import { useState } from 'react';
 import { useAuth } from './contexts/AuthContext';
 import Navbar from './components/Navbar';
@@ -8,24 +9,28 @@ import CategoryPage from './pages/CategoryPage';
 import ConcernPage from './pages/ConcernPage';
 import LoginPage from './pages/LoginPage';
 import WishlistPage from './pages/WishlistPage';
+import SearchPage from './pages/SearchPage';
+import CheckoutPage from './pages/CheckoutPage';
+import InfoPage from './pages/InfoPage';
+
+const INFO_SLUGS = ['terms', 'privacy', 'help', 'shipping', 'returns', 'contact'];
 
 export default function App() {
   const [page, setPage] = useState<string>('home');
-  const [pageParam, setPageParam] = useState<string | undefined>(undefined);
+  const [pageParam, setPageParam] = useState<string>('');
 
   const { loading } = useAuth();
 
   const onNavigate = (to: string) => {
     const [base, ...rest] = to.split('-');
-    if (base === 'category') {
-      setPage('category');
-      setPageParam(rest.join('-'));
-    } else if (base === 'concern') {
-      setPage('concern');
-      setPageParam(rest.join('-'));
+    const param = rest.join('-');
+
+    if (base === 'category' || base === 'concern' || base === 'search') {
+      setPage(base);
+      setPageParam(param);
     } else {
       setPage(to);
-      setPageParam(undefined);
+      setPageParam('');
     }
     if (typeof window !== 'undefined') window.scrollTo(0, 0);
   };
@@ -52,6 +57,12 @@ export default function App() {
       {page === 'login' && <LoginPage onNavigate={onNavigate} />}
       {page === 'category' && pageParam && <CategoryPage categorySlug={pageParam} />}
       {page === 'concern' && pageParam && <ConcernPage concernSlug={pageParam} />}
+      {page === 'search' && <SearchPage query={pageParam} onNavigate={onNavigate} />}
+      {page === 'checkout' && <CheckoutPage onNavigate={onNavigate} />}
+      {INFO_SLUGS.includes(page) && <InfoPage slug={page} onNavigate={onNavigate} />}
+      {!['home', 'new', 'cart', 'wishlist', 'profile', 'login', 'category', 'concern', 'search', 'checkout', ...INFO_SLUGS].includes(page) && (
+        <InfoPage slug="not-found" onNavigate={onNavigate} />
+      )}
     </div>
   );
 }

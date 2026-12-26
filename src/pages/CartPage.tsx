@@ -2,11 +2,11 @@
 import { useMemo } from 'react';
 import { useCart } from '../contexts/CartContext';
 import { useAuth } from '../contexts/AuthContext';
-import type { Product } from '../lib/supabase';
+import { handleProductImageError, productImageSrc } from '../lib/products';
 
 export default function CartPage({ onNavigate }: { onNavigate?: (page: string) => void }) {
   const { cartArray, totalItems, addItem, removeItem, setQuantity, clearCart } = useCart();
-  const { user } = useAuth?.() ?? { user: null };
+  const { user } = useAuth();
 
   const subtotal = useMemo(
     () => cartArray.reduce((s, e) => s + Number(e.product?.price ?? 0) * e.qty, 0),
@@ -23,20 +23,26 @@ export default function CartPage({ onNavigate }: { onNavigate?: (page: string) =
     []
   );
 
+  const handleCheckout = () => {
+    if (!onNavigate) return;
+    if (!user) onNavigate('login');
+    else onNavigate('checkout');
+  };
+
   return (
     <div className="min-h-screen bg-white py-10">
       <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8">
         <div className="flex items-start justify-between mb-8">
           <div>
             <h1 className="text-2xl font-semibold">Your Cart</h1>
-            <p className="text-sm text-gray-500 mt-1">{totalItems} item{totalItems !== 1 ? 's' : ''}</p>
+            <p className="text-sm text-gray-500 mt-1">
+              {totalItems} item{totalItems !== 1 ? 's' : ''}
+            </p>
           </div>
 
           <div className="flex items-center gap-2">
             <button
-              onClick={() => {
-                if (onNavigate) onNavigate('home');
-              }}
+              onClick={() => onNavigate?.('home')}
               className="text-sm text-gray-700 px-3 py-1 rounded hover:bg-gray-50"
             >
               Continue shopping
@@ -53,20 +59,26 @@ export default function CartPage({ onNavigate }: { onNavigate?: (page: string) =
 
         {cartArray.length === 0 ? (
           <div className="py-20 text-center text-gray-600">
-            Your cart is empty. <button onClick={() => onNavigate && onNavigate('home')} className="text-rose-600 hover:underline ml-1">Go shopping</button>
+            Your cart is empty.{' '}
+            <button
+              onClick={() => onNavigate?.('home')}
+              className="text-rose-600 hover:underline ml-1"
+            >
+              Go shopping
+            </button>
           </div>
         ) : (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
             <div className="lg:col-span-2 space-y-4">
-              {cartArray.map(({ product, qty }) => {
-                const p = product as Product;
-                const stock = (p.stock_quantity ?? Infinity);
+              {cartArray.map(({ product: p, qty }) => {
+                const stock = p.stock_quantity ?? Infinity;
                 const disableIncrease = qty >= stock;
                 return (
                   <div key={p.id} className="flex items-center gap-4 bg-white border rounded-lg p-4">
                     <img
-                      src={(p as any).image_url ?? `/assets/new/${p.id}.jpg`}
+                      src={productImageSrc(p)}
                       alt={p.name}
+                      onError={handleProductImageError}
                       className="w-20 h-20 object-cover rounded-md"
                     />
 
@@ -74,7 +86,9 @@ export default function CartPage({ onNavigate }: { onNavigate?: (page: string) =
                       <div className="flex items-start justify-between">
                         <div>
                           <div className="font-medium text-gray-900">{p.name}</div>
-                          {p.short_description && <div className="text-sm text-gray-500 line-clamp-2">{p.short_description}</div>}
+                          {p.short_description && (
+                            <div className="text-sm text-gray-500 line-clamp-2">{p.short_description}</div>
+                          )}
                         </div>
 
                         <div className="text-sm font-semibold">{formatter.format(Number(p.price ?? 0))}</div>
@@ -104,7 +118,9 @@ export default function CartPage({ onNavigate }: { onNavigate?: (page: string) =
                         <button
                           onClick={() => addItem(p, 1)}
                           disabled={disableIncrease}
-                          className={`px-2 py-1 border rounded text-sm ${disableIncrease ? 'text-gray-400 cursor-not-allowed' : 'hover:bg-gray-50'}`}
+                          className={`px-2 py-1 border rounded text-sm ${
+                            disableIncrease ? 'text-gray-400 cursor-not-allowed' : 'hover:bg-gray-50'
+                          }`}
                           aria-label={`Increase ${p.name}`}
                         >
                           +
@@ -135,13 +151,7 @@ export default function CartPage({ onNavigate }: { onNavigate?: (page: string) =
 
               <div className="space-y-3">
                 <button
-                  onClick={() => {
-                    if (!user && onNavigate) {
-                      onNavigate('login');
-                    } else {
-                      onNavigate && onNavigate('checkout');
-                    }
-                  }}
+                  onClick={handleCheckout}
                   className="w-full bg-rose-600 text-white py-2 rounded"
                 >
                   Checkout

@@ -1,5 +1,5 @@
 // src/contexts/CartContext.tsx
-import React, { createContext, useContext, useEffect, useMemo, useRef, useState, ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useState, ReactNode } from 'react';
 import type { Product } from '../lib/supabase';
 
 type CartEntry = {
@@ -7,6 +7,7 @@ type CartEntry = {
   qty: number;
 };
 
+/** Map of product id -> stored quantity (derived from the snapshot map). */
 type CartState = Record<string, number>;
 
 type CartContextType = {
@@ -19,82 +20,121 @@ type CartContextType = {
   clearCart: () => void;
 };
 
-const STORAGE_KEY = 'skinfinity_cart_v2';
+const STORAGE_KEY = 'skinfinity_cart_v3';
 const CartContext = createContext<CartContextType | undefined>(undefined);
 
-export function CartProvider({ children }: { children: ReactNode }) {
-  const [cartItems, setCartItems] = useState<CartState>(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      return raw ? (JSON.parse(raw) as CartState) : {};
-    } catch {
-      return {};
+function loadCart(): Record<string, CartEntry> {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return {};
+    const entries: Record<string, CartEntry> = {};
+    for (const [id, value] of Object.entries(parsed)) {
+      const entry = value as CartEntry;
+      if (
+        entry &&
+        typeof entry === 'object' &&
+        entry.product &&
+        typeof entry.product.id === 'string' &&
+        typeof entry.product.name === 'string' &&
+        typeof entry.qty === 'number' &&
+        entry.qty > 0
+      ) {
+        entries[id] = { product: entry.product, qty: Math.floor(entry.qty) };
+      }
     }
-  });
+    return entries;
+  } catch {
+    return {};
+  }
+}
 
-  // keep product snapshots in ref to avoid re-renders when adding snapshot only
-  const productsRef = useRef<Record<string, Product>>({});
+function saveCart(entries: Record<string, CartEntry>) {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(entries));
+  } catch {
+    // ignore storage errors (quota/private mode)
+  }
+}
+
+/** Clamp qty to available stock (null/undefined stock = unlimited). */
+function clampQty(product: Product, qty: number): number {
+  const stock = product.stock_quantity;
+  if (stock == null || Number.isNaN(stock)) return qty;
+  return Math.max(0, Math.min(qty, stock));
+}
+
+export function CartProvider({ children }: { children: ReactNode }) {
+  const [entries, setEntries] = useState<Record<string, CartEntry>>(loadCart);
 
   useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(cartItems));
-    } catch {
-      // ignore
-    }
-  }, [cartItems]);
+    saveCart(entries);
+  }, [entries]);
 
   const addItem = (product: Product, qty = 1) => {
-    if (!product?.id) return;
-    // store snapshot
-    productsRef.current[product.id] = product;
-    setCartItems((prev) => {
-      const current = prev[product.id] ?? 0;
-      return { ...prev, [product.id]: current + qty };
+    if (!product?.id || qty <= 0) return;
+    setEntries((prev) => {
+      const current = prev[product.id]?.qty ?? 0;
+      const next = clampQty(product, current + qty);
+      if (next <= 0) return prev;
+      return { ...prev, [product.id]: { product, qty: next } };
     });
   };
 
   const removeItem = (product: Product, qty = 1) => {
     if (!product?.id) return;
-    setCartItems((prev) => {
-      const current = prev[product.id] ?? 0;
+    setEntries((prev) => {
+      const current = prev[product.id]?.qty ?? 0;
       const next = current - qty;
       if (next <= 0) {
         const copy = { ...prev };
         delete copy[product.id];
         return copy;
       }
-      return { ...prev, [product.id]: next };
+      const p = prev[product.id]?.product ?? product;
+      return { ...prev, [product.id]: { product: p, qty: next } };
     });
   };
 
   const setQuantity = (productId: string, qty: number) => {
     if (!productId) return;
-    setCartItems((prev) => {
-      if (qty <= 0) {
+    setEntries((prev) => {
+      const existing = prev[productId];
+      if (!existing) return prev;
+      const next = Math.floor(qty);
+      if (next <= 0) {
         const copy = { ...prev };
         delete copy[productId];
         return copy;
       }
-      return { ...prev, [productId]: qty };
-    });
-  };
-
-  const clearCart = () => {
-    setCartItems({});
-    // keep snapshots (optional) — if you want to drop snapshots too: productsRef.current = {}
-  };
-
-  const cartArray = useMemo<CartEntry[]>(() => {
-    return Object.entries(cartItems).map(([id, qty]) => {
-      const product = productsRef.current[id];
       return {
-        product: product ?? ({ id, name: 'Product', price: 0, short_description: '' } as unknown as Product),
-        qty,
+        ...prev,
+        [productId]: {
+          product: existing.product,
+          qty: clampQty(existing.product, next),
+        },
       };
     });
-  }, [cartItems]);
+  };
 
-  const totalItems = useMemo(() => Object.values(cartItems).reduce((s, n) => s + n, 0), [cartItems]);
+  const clearCart = () => setEntries({});
+
+  const cartArray = useMemo<CartEntry[]>(
+    () => Object.values(entries),
+    [entries]
+  );
+
+  const cartItems = useMemo<CartState>(() => {
+    const map: CartState = {};
+    for (const [id, entry] of Object.entries(entries)) map[id] = entry.qty;
+    return map;
+  }, [entries]);
+
+  const totalItems = useMemo(
+    () => cartArray.reduce((sum, entry) => sum + entry.qty, 0),
+    [cartArray]
+  );
 
   const value: CartContextType = {
     cartItems,

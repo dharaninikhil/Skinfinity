@@ -1,14 +1,15 @@
 // src/components/CartDrawer.tsx
-import React from 'react';
 import { useCart } from '../contexts/CartContext';
-import type { Product } from '../lib/supabase';
+import { productImageSrc, handleProductImageError } from '../lib/products';
 
 export default function CartDrawer({
   open,
   onClose,
+  onCheckout,
 }: {
   open: boolean;
   onClose: () => void;
+  onCheckout?: () => void;
 }) {
   const { cartArray, totalItems, addItem, removeItem, setQuantity, clearCart } = useCart();
 
@@ -33,7 +34,7 @@ export default function CartDrawer({
               <ul className="space-y-4">
                 {cartArray.map(({ product, qty }) => (
                   <li key={product.id} className="flex items-center gap-3">
-                    <img src={(product as any).image_url ?? `/assets/new/${product.id}.jpg`} alt={product.name} className="w-16 h-16 object-cover rounded-md" />
+                    <img src={productImageSrc(product)} alt={product.name} onError={handleProductImageError} className="w-16 h-16 object-cover rounded-md" />
                     <div className="flex-1">
                       <div className="text-sm font-medium">{product.name}</div>
                       <div className="text-sm text-gray-500">{product.short_description}</div>
@@ -62,7 +63,15 @@ export default function CartDrawer({
                 </div>
 
                 <div className="mt-4 flex gap-2">
-                  <button onClick={() => { /* TODO: go to checkout */ }} className="flex-1 bg-rose-600 text-white py-2 rounded">Checkout</button>
+                  <button
+                    onClick={() => {
+                      onCheckout?.();
+                      onClose();
+                    }}
+                    className="flex-1 bg-rose-600 text-white py-2 rounded"
+                  >
+                    Checkout
+                  </button>
                   <button onClick={() => clearCart()} className="flex-1 border py-2 rounded text-gray-700">Clear</button>
                 </div>
               </div>

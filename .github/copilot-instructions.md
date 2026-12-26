@@ -10,38 +10,34 @@ Purpose: Help AI contributors understand this codebase quickly — architecture,
 - **Lint:** `npm run lint` (ESLint configured).
 
 **Big Picture Architecture**:
-- Lightweight single-page React + TypeScript app using Vite + Tailwind. Entry is `src/main.tsx` -> `src/App.tsx`.
-- No React Router — navigation is app-level state. `App` uses `useState('page')` and `onNavigate` string tokens (examples: `category-{slug}`, `concern-{slug}`, `home`, `cart`, `profile`, `login`). Search for `onNavigate` to find navigation call sites.
-- Global providers wrap the app: `AuthProvider` then `CartProvider` (see `src/App.tsx`). Auth state is required before rendering UI.
+- Lightweight single-page React + TypeScript app using Vite + Tailwind. Entry is `src/main.tsx` → `src/App.tsx`.
+- No React Router — navigation is app-level state. `App` uses `useState('page')` and `onNavigate` hyphen-separated tokens (e.g. `category-cleansers`, `concern-wrinkles`, `search-{query}`, `home`, `cart`, `checkout`, `profile`, `login`, `wishlist`, and info pages: `terms`, `privacy`, `help`, `shipping`, `returns`, `contact`).
+- Global providers wrap the app: `AuthProvider` → `WishlistProvider` → `CartProvider` (see `src/App.tsx`). Auth state is required before rendering UI.
 
 **Backend / Data Layer**:
-- Supabase client is created in `src/lib/supabase.ts`. Environment variables used: `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` (via `import.meta.env`).
-- All server operations use the `supabase` client exported from `src/lib/supabase.ts`. Look here for helper functions: `getOrCreateCartForUser`, `fetchCartItems`, `upsertCartItem`, `mergeLocalCartIntoServer`.
-- Database migration(s) live under `supabase/migrations/` (single SQL file present). Column naming follows snake_case (example: `profiles.skin_type`, `products.stock_quantity`).
+- Supabase client is created in `src/lib/supabase.ts`. Environment variables (via `import.meta.env`): `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`. Missing config logs an error and falls back to a placeholder client.
+- All server operations use the `supabase` client from `src/lib/supabase.ts`. The file also exports the shared types (`Product`, `Category`, `SkinConcern`, `Profile`, `WishlistRow`, `WishlistItem`) and helpers (`isProduct`, `resolveWishlistProduct`, `wishlistItemProductId`).
+- Database migrations live under `supabase/migrations/`. Column naming follows snake_case (e.g. `profiles.skin_type`, `products.stock_quantity`).
+- There is no client-side API layer or custom REST backend — the browser talks directly to Supabase with RLS enforcing access.
 
 **Key Patterns & Conventions (project-specific)**:
-- Navigation: use `onNavigate` with hyphen-separated tokens. E.g. `onNavigate('category-cleansers')` will set `page='category'` and `pageParam='cleansers'` in `AppInner`.
-- Auth: `useAuth()` throws if used outside `AuthProvider`. Sign-up flow writes both Supabase auth user and a row into `profiles` (see `AuthContext.tsx`).
-- Cart: Local-first when unauthenticated. Local cart persisted under `localStorage` key `skin_cart`. When user logs in, local cart is merged into server via `mergeLocalCartIntoServer`.
-- Stock validation: `upsertCartItem` enforces server-side stock checks and throws an error with `err.code === 'OUT_OF_STOCK'` and `err.available` when requested quantity exceeds stock. Client code handles these cases in `CartContext`.
-- Images: product images may be stored on DB `product.image_url` or derived from assets (`/assets/new/{product.id}.jpg`). Category/concern images are under `assets/categories/` and `assets/concerns/` — components include fallbacks on `onError`.
-- Styling: Tailwind utility classes used across components (see `tailwind.config.js` and `index.css`).
-- Icons: `lucide-react` is used; note it is excluded from `optimizeDeps` in `vite.config.ts`.
+- Navigation: `onNavigate` with hyphen-separated tokens. In `App.tsx`, `category-x`, `concern-x` and `search-x` become `page` + `pageParam` (`rest.join('-')`), everything else sets the page directly.
+- Cart: `CartContext` is local-first. State is `{ [productId]: { product, qty } }` (persisted to `localStorage` under `skinfinity_cart_v3`); product snapshots are stored so the cart survives reloads. Public API: `cartItems` (id → qty), `cartArray` (product + qty), `totalItems`, `addItem`, `removeItem`, `setQuantity`, `clearCart`. Quantities are clamped to `stock_quantity` (missing stock = unlimited).
+- Wishlist: `WishlistContext`. Anonymous users keep the wishlist in `localStorage` (`skin_wishlist`); signed-in users sync to the `wishlists` table. Both the local and server shapes are normalized to `isProduct()` / `wishlistItemProductId()` helpers.
+- Product images: `productImageSrc(product)` → `product.image_url` or `/assets/placeholder/product.svg`; attach `onError={handleProductImageError}` in `<img>` tags.
+- Product cards: reuse `ProductCard` (most pages) rather than re-implementing the card markup. Keep its `qty`/`isWished`/`onAdd`/`onRemove` wiring from `useCart()`/`useWishlist()`.
+- Auth: `useAuth()` throws outside `AuthProvider`. Sign-up writes the `profiles` row (upsert); when email confirmation is pending there is no session and the profile is skipped.
+- Styling: Tailwind utility classes (see `tailwind.config.js` and `index.css`). Icons: lucide-react (excluded from `optimizeDeps` in `vite.config.ts`).
+- Static assets live in `public/assets/` and are served at `/assets/*` (copied into the production build).
 
 **Where to change/add features**:
-- Data helpers / server behavior: edit or add functions in `src/lib/supabase.ts`. Follow existing patterns: return typed results, throw Supabase errors, use `maybeSingle()` when appropriate.
-- Context-level state and side-effects: `src/contexts/AuthContext.tsx` and `src/contexts/CartContext.tsx` — keep optimistic UI updates and always refresh from server on failure (current pattern).
-- UI pages: `src/pages/*` (HomePage, CategoryPage, ConcernPage, CartPage, ProfilePage, LoginPage). Use `onNavigate` to switch pages.
+- Data helpers / client-side server access: edit `src/lib/supabase.ts` (and `src/lib/products.ts`). Keep typed results; throw the Supabase error rather than swallowing it.
+- Context-level state and side-effects: `src/contexts/*.tsx` — keep optimistic updates and always refresh from server on failure (current pattern).
+- UI pages: `src/pages/*` (Home, Category, Concern, Search, Cart, Checkout, Profile, Login, Wishlist, Info). Use `onNavigate` to switch pages.
 
 **Dev notes / gotchas**:
-- There is no client-side router; adding one requires migrating `AppInner` navigation logic and component entry points.
-- Environment secrets must be provided via Vite env (prefix `VITE_`). Local development will fail without `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
-- DB column names are snake_case; when inserting or selecting in Supabase keep naming consistent (e.g., `skin_type`).
-- `CartContext` performs optimistic updates and persists to `localStorage` for unauthenticated users — tests or changes should account for this behavior.
-
-**Examples** (copy/paste patterns)
-- Check stock before upsert (server helper): see `src/lib/supabase.ts::upsertCartItem` — throws `OUT_OF_STOCK` with `.available`.
-- Merge local cart on login: `CartContext` calls `mergeLocalCartIntoServer(user.id, localMap)` then clears `localStorage`.
-- Navigation token parsing: `const [base, ...rest] = to.split('-')` in `AppInner.onNavigate` (so `category-ampoule-serum` becomes base `category` and param `ampoule-serum`).
-
-If anything in these notes is incomplete or you want examples for a specific task (adding a new API helper, changing cart behavior, or migrating to React Router), tell me which area and I'll expand this file accordingly.
+- There is no client-side router; adding one requires migrating `App.tsx` navigation logic and the nav call-sites.
+- Env secrets must be provided via Vite env (`VITE_` prefix). Local development will fail without `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`.
+- DB column names are snake_case; keep naming consistent when inserting or selecting (e.g. `skin_type`).
+- Cart and wishlist are local-first — anonymous users get an empty server-side state and never merge carts/orders into Supabase.
+- Images in `public/` only — files under `src/` are not copied to `dist/`.
